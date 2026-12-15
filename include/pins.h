@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 /*
- * ESP32-2432S028 (CYD) — tabby-touch 1.3.0
+ * ESP32-2432S028 (CYD) — tabby-touch 1.3.1
  * Genisletici yok.
  *
  * CN1: GND, IO22 (SDA), IO27 (SCL), 3.3V.
@@ -17,8 +17,8 @@
  * roleyi surer. ROM bootloader programlama ve reset sirasinda TX
  * kullandigi icin role bir kez tik edebilir. Role TX'ten alinmaz.
  * IO21 ekran isigi, IO22 I2C SDA. Ikisi de role cikisi degildir.
- * IO26 SPEAK soketi, kart uzerindeki hoparlor yukselteci. Bu surum
- * pini oynatmaz (1.2.1'de de buzzer kodu yoktu).
+ * IO26 SPEAK soketi, kart uzerindeki hoparlor yukselteci. LEDC ton.
+ * Baska is icin kullanilmaz.
  * IO35 yalniz giristir, ic pull-up yoktur.
  * Buton: IO35 — GND. 10k cekme: IO35 — 10k — IO21.
  * IO21 backlight HIGH iken bu cekme 3.3V'tur.
@@ -40,6 +40,8 @@ static const uint32_t PN532_I2C_HZ = 50000;
 static const int RELAY_PIN = 1;
 static const uint32_t RELAY_ON_MS = 10000;
 static const bool RELAY_ACTIVE_HIGH = true;
+
+static const int HOPARLOR_PIN = 26;
 
 static const int BUTTON_PIN = 35;
 static const uint32_t BUTTON_DEBOUNCE_MS = 40;

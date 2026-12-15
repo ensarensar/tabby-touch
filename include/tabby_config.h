@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 /*
- * tabby-touch 1.3.0 — MQTT sozlesmesi (Tabby Admin)
+ * tabby-touch 1.3.1 — MQTT sozlesmesi (Tabby Admin)
  * -------------------------------------------------
  * Broker anonim: kullanici/sifre YOK, TLS YOK, port 1883.
  * Kok: tabby/touch/<MAC>/...
@@ -57,7 +57,7 @@
  * Eksik arg = {}.
  */
 
-#define TABBY_FW_SURUM "1.3.0"
+#define TABBY_FW_SURUM "1.3.1"
 #define TABBY_VARYANT "cyd"
 #define TABBY_TIP "touch"
 #define TABBY_MQTT_KOK "tabby/touch"

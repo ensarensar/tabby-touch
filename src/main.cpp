@@ -7,6 +7,7 @@
 #include <XPT2046_Bitbang.h>
 #include <qrcode.h>
 #include "pins.h"
+#include "buzzer.h"
 #include "wifi_config.h"
 #include "api_config.h"
 #include "kart_kayit.h"
@@ -668,6 +669,7 @@ bool buttonPressedNow() {
 void serviceButton() {
   if (!buttonPressedNow()) return;
   openDoor("Buton");
+  buzzerCal(Bip::Kisa);
 }
 
 static char sonKart[21];
@@ -684,6 +686,7 @@ static void kartEkrani(const char *baslik, const char *detay) {
 
 static void kartUygula(const char *uid) {
   const bool cevrimdisi = WiFi.status() != WL_CONNECTED;
+  buzzerCal(Bip::Kisa);
   if (!cevrimdisi) {
     kartEkrani("Kart okundu", uid);
     return;
@@ -735,6 +738,7 @@ void serviceCard() {
 }
 
 void kapiServis() {
+  buzzerDongu();
   serviceRelay();
   serviceButton();
   serviceCard();
@@ -746,6 +750,7 @@ void finishWith(bool ok, const String &message) {
   lastTimeStr = nowTimeStr();
   doneShowMs = ok ? DONE_OK_MS : DONE_ERR_MS;
   if (ok) relayPulse();
+  buzzerCal(ok ? Bip::Cift : Bip::Uzun);
   enterState(AppState::Done);
 }
 
@@ -858,8 +863,10 @@ void setup() {
   ts.setCalibration(180, 3700, 280, 3800);
 
   tabbyOtaBoot();
+  buzzerKur();
   kartKayitBaslat();
   pn532Baslat();
+  buzzerCal(Bip::Kisa);
   connectWifi();
   loglariKes();
   relayWrite(relayUntilMs != 0);

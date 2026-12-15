@@ -8,6 +8,7 @@
  *
  * CN1: GND, IO22 (SDA), IO27 (SCL), 3.3V.
  * PN532 ayni 4 telde, I2C adres 0x24, 50 kHz. IRQ ve RST bagli degil.
+ * SCL esnetme: core 3.x scl_wait_us = 12000 (Wire'in ~100 us'i yetmez).
  * DIP anahtari: 1 ON, 2 OFF.
  *
  * Role 3.3V, aktif HIGH. IN = P1 TX = IO1 (GPIO1).

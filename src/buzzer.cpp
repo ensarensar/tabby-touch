@@ -13,9 +13,9 @@
 static const uint32_t BIP_HZ = 2400;
 static const uint32_t SES_DUTY = 128;
 static const uint8_t SES_COZ = 8;
-static const uint16_t TON_MS = 250;
-static const uint16_t ARA_MS = 50;
-static const uint16_t UZUN_MS = 750;
+static const uint16_t TON_MS = 180;
+static const uint16_t ARA_MS = 120;
+static const uint16_t UZUN_MS = 500;
 
 struct Adim {
   uint16_t ms;

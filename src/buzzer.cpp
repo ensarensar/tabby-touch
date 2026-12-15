@@ -4,21 +4,19 @@
 
 #include <Arduino.h>
 #include <esp_arduino_version.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
-#include <freertos/task.h>
 
 // Tecrit pdks_ses ile ayni amfi: 2400 Hz, 8 bit, doluluk 48/255.
-// Kisa 80 ms. Iki kisa: 80 + 70 ara + 80. Uzun tek ton 700 ms.
-// Desen ayri gorevde ilerler. Ana dongu sicil/kart cevabini beklerken
-// veya ekran cizerken bip yarida kesilmesin.
+// LEDC bir kez baglanir ve acik kalir. Her notada ledcDetach + yeniden
+// ledcAttach, 3072 baytlik gorev yigininda ikinci cagrida dusuyordu:
+// acilis tonu donanimda basliyordu, gorev olunce sonraki bip hic calmiyordu.
+// Desen ana dongude ilerler; dongu sunucuyu beklerken de buzzerDongu cagrilir.
 
 static const uint32_t BIP_HZ = 2400;
 static const uint8_t SES_DUTY = 48;
 static const uint8_t SES_COZ = 8;
-static const uint16_t KISA_MS = 80;
-static const uint16_t ARA_MS = 70;
-static const uint16_t UZUN_MS = 700;
+static const uint16_t TON_MS = 500;
+static const uint16_t ARA_MS = 100;
+static const uint16_t UZUN_MS = 1500;
 
 struct Adim {
   uint16_t ms;
@@ -31,12 +29,8 @@ static uint8_t adimI = 0;
 static uint32_t adimSon = 0;
 static bool caliyor = false;
 static bool kurulu = false;
-static bool yeni = false;
 static bool kuyrukVar = false;
-static Bip istenen = Bip::Kisa;
 static Bip kuyrukta = Bip::Kisa;
-static SemaphoreHandle_t kilit = nullptr;
-static TaskHandle_t gorev = nullptr;
 
 static void tonAc(bool acik) {
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -55,75 +49,33 @@ static void tonAc(bool acik) {
 #endif
 }
 
-static void tonKapat() {
-  if (kurulu) {
-#if ESP_ARDUINO_VERSION_MAJOR >= 3
-    ledcWrite((uint8_t)HOPARLOR_PIN, 0);
-    ledcDetach((uint8_t)HOPARLOR_PIN);
-#else
-    ledcWrite(4, 0);
-    ledcDetachPin(HOPARLOR_PIN);
-#endif
-    kurulu = false;
+static void tonSus() {
+  if (kurulu) tonAc(false);
+  else {
+    pinMode(HOPARLOR_PIN, OUTPUT);
+    digitalWrite(HOPARLOR_PIN, LOW);
   }
-  pinMode(HOPARLOR_PIN, OUTPUT);
-  digitalWrite(HOPARLOR_PIN, LOW);
 }
 
 static void desenKur(Bip tur) {
-  tonKapat();
   adimN = 0;
   if (tur == Bip::Kisa) {
-    adim[0] = {KISA_MS, true};
+    adim[0] = {TON_MS, true};
     adimN = 1;
   } else if (tur == Bip::Cift) {
-    adim[0] = {KISA_MS, true};
+    adim[0] = {TON_MS, true};
     adim[1] = {ARA_MS, false};
-    adim[2] = {KISA_MS, true};
+    adim[2] = {TON_MS, true};
     adimN = 3;
   } else {
     adim[0] = {UZUN_MS, true};
     adimN = 1;
   }
   adimI = 0;
-  caliyor = adimN > 0;
+  caliyor = true;
+  kuyrukVar = false;
   adimSon = millis();
-  if (caliyor) tonAc(adim[0].acik);
-}
-
-static void ilerlet() {
-  if (!caliyor || adimN == 0) return;
-  if ((int32_t)(millis() - adimSon) < (int32_t)adim[adimI].ms) return;
-  adimI++;
-  adimSon = millis();
-  if (adimI >= adimN) {
-    caliyor = false;
-    tonKapat();
-    return;
-  }
-  tonAc(adim[adimI].acik);
-}
-
-static void buzzerGorev(void *) {
-  for (;;) {
-    bool basla = false;
-    Bip tur = Bip::Kisa;
-    if (kilit && xSemaphoreTake(kilit, pdMS_TO_TICKS(10)) == pdTRUE) {
-      if (yeni) {
-        tur = istenen;
-        yeni = false;
-        basla = true;
-      } else if (!caliyor && kuyrukVar) {
-        tur = kuyrukta;
-        kuyrukVar = false;
-        basla = true;
-      }
-      xSemaphoreGive(kilit);
-    }
-    if (basla) desenKur(tur);
-    else ilerlet();
-    vTaskDelay(pdMS_TO_TICKS(10));
-  }
+  tonAc(true);
 }
 
 void buzzerKur() {
@@ -131,34 +83,34 @@ void buzzerKur() {
   digitalWrite(HOPARLOR_PIN, LOW);
   caliyor = false;
   adimN = 0;
-  if (!kilit) kilit = xSemaphoreCreateMutex();
-  if (!gorev && kilit) {
-    xTaskCreatePinnedToCore(buzzerGorev, "bip", 3072, nullptr, 2, &gorev, 1);
-  }
+  kuyrukVar = false;
 }
 
-void buzzerCal(Bip tur) {
-  if (!kilit) buzzerKur();
-  if (!kilit) return;
-  if (xSemaphoreTake(kilit, pdMS_TO_TICKS(50)) != pdTRUE) return;
-  istenen = tur;
-  yeni = true;
-  kuyrukVar = false;
-  xSemaphoreGive(kilit);
-}
+void buzzerCal(Bip tur) { desenKur(tur); }
 
 void buzzerEkle(Bip tur) {
-  if (!kilit) buzzerKur();
-  if (!kilit) return;
-  if (xSemaphoreTake(kilit, pdMS_TO_TICKS(50)) != pdTRUE) return;
-  if (caliyor || yeni) {
+  if (caliyor) {
     kuyrukta = tur;
     kuyrukVar = true;
-  } else {
-    istenen = tur;
-    yeni = true;
+    return;
   }
-  xSemaphoreGive(kilit);
+  desenKur(tur);
 }
 
-void buzzerDongu() {}
+void buzzerDongu() {
+  if (!caliyor || adimN == 0) return;
+  if ((int32_t)(millis() - adimSon) < (int32_t)adim[adimI].ms) return;
+  adimI++;
+  adimSon = millis();
+  if (adimI >= adimN) {
+    caliyor = false;
+    tonSus();
+    if (kuyrukVar) {
+      Bip siradaki = kuyrukta;
+      kuyrukVar = false;
+      desenKur(siradaki);
+    }
+    return;
+  }
+  tonAc(adim[adimI].acik);
+}

@@ -762,6 +762,7 @@ void serviceCard() {
 }
 
 void kapiServis() {
+  buzzerDongu();
   serviceRelay();
   serviceButton();
   serviceCard();
@@ -816,6 +817,7 @@ void submitInput() {
 
 void handleKey(const Key &k) {
   lastKeyMs = millis();
+  buzzerCal(Bip::Kisa);
   if (k.kind == KeyKind::Digit) {
     if (pinLen >= inputMaxLen) return;
     pinBuf[pinLen++] = k.digit;

@@ -1,6 +1,7 @@
 #include "tabby_net.h"
 
 #include "api_config.h"
+#include "buzzer.h"
 #include "kart_kayit.h"
 #include "tabby_config.h"
 #include "tabby_crypto.h"
@@ -874,6 +875,24 @@ static void gecisYurut() {
   gecisBitir(nesil, sonuc, emir.iptal == nesil);
 }
 
+static bool sonucuBekle(uint32_t my, uint32_t bekleMs, ApiResult &out) {
+  uint32_t bas = millis();
+  while ((int32_t)(millis() - bas) < (int32_t)bekleMs) {
+    buzzerDongu();
+    uint32_t kaldi = bekleMs - (millis() - bas);
+    uint32_t dilim = kaldi > 20 ? 20 : kaldi;
+    if (xSemaphoreTake(gecisSem, pdMS_TO_TICKS(dilim)) == pdTRUE &&
+        gecisSonucNesil == my) {
+      out = gecisSonuc;
+      return true;
+    }
+  }
+  emir.iptal = my;
+  out.httpCode = -1;
+  out.message = "Sunucu yanit vermedi";
+  return false;
+}
+
 bool tabbyGecisSor(const char *regno, ApiResult &out, uint32_t bekleMs) {
   out = ApiResult();
   if (!gecisSem || !emirMux) {
@@ -897,20 +916,7 @@ bool tabbyGecisSor(const char *regno, ApiResult &out, uint32_t bekleMs) {
   emir.iptal = 0;
   emir.yeni = true;
   xSemaphoreGive(emirMux);
-
-  uint32_t bas = millis();
-  while ((int32_t)(millis() - bas) < (int32_t)bekleMs) {
-    uint32_t kaldi = bekleMs - (millis() - bas);
-    if (xSemaphoreTake(gecisSem, pdMS_TO_TICKS(kaldi)) != pdTRUE) break;
-    if (gecisSonucNesil == my) {
-      out = gecisSonuc;
-      return true;
-    }
-  }
-  emir.iptal = my;
-  out.httpCode = -1;
-  out.message = "Sunucu yanit vermedi";
-  return false;
+  return sonucuBekle(my, bekleMs, out);
 }
 
 bool tabbyKartSor(const char *uidHex, ApiResult &out, uint32_t bekleMs) {
@@ -936,20 +942,7 @@ bool tabbyKartSor(const char *uidHex, ApiResult &out, uint32_t bekleMs) {
   emir.iptal = 0;
   emir.yeni = true;
   xSemaphoreGive(emirMux);
-
-  uint32_t bas = millis();
-  while ((int32_t)(millis() - bas) < (int32_t)bekleMs) {
-    uint32_t kaldi = bekleMs - (millis() - bas);
-    if (xSemaphoreTake(gecisSem, pdMS_TO_TICKS(kaldi)) != pdTRUE) break;
-    if (gecisSonucNesil == my) {
-      out = gecisSonuc;
-      return true;
-    }
-  }
-  emir.iptal = my;
-  out.httpCode = -1;
-  out.message = "Sunucu yanit vermedi";
-  return false;
+  return sonucuBekle(my, bekleMs, out);
 }
 
 static void httpBakim() {

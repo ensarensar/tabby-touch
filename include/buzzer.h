@@ -12,5 +12,5 @@ void buzzerKur();
 void buzzerCal(Bip tur);
 // Desen bitince calar. Bosta ise hemen baslar.
 void buzzerEkle(Bip tur);
-// Eski cagri. Desen artik ayri gorevde ilerler.
+// Ana donguden cagrilir. Ayrica sunucu beklerken de.
 void buzzerDongu();

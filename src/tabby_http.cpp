@@ -211,6 +211,29 @@ bool tabbyHttpGecis(const char *regno, const char *msgId, ApiResult &out) {
   return kod > 0;
 }
 
+bool tabbyHttpKart(const char *kart, const char *msgId, ApiResult &out) {
+  uint32_t ts = tabbySaatSenkron() ? (uint32_t)time(nullptr) : 0;
+  char govde[320];
+  snprintf(govde, sizeof govde,
+           "{\"msg_id\":\"%s\",\"ts\":%u,\"tip\":\"gecis\",\"kaynak\":\"kart\","
+           "\"kart\":\"%s\",\"cihazId\":\"%s\",\"mac\":\"%s\"}",
+           msgId ? msgId : "", (unsigned)ts, kart ? kart : "", CIHAZ_ID,
+           tabbyMac());
+  int kod = 0;
+  String yanit;
+  bool gitti = tabbyHttpGonder(API_GECIS_URL, govde, API_TIMEOUT_MS, kod, yanit);
+  if (!gitti || kod == 404) {
+    gitti = tabbyHttpGonder(API_URL, govde, API_TIMEOUT_MS, kod, yanit);
+  }
+  if (!gitti && kod < 0) {
+    out.httpCode = -1;
+    out.message = "WiFi yok";
+    return false;
+  }
+  out = apiSonucGovde(kod, yanit);
+  return kod > 0;
+}
+
 bool tabbyHttpHeartbeat(String &yanit, int &kod) {
   char govde[256];
   snprintf(govde, sizeof govde,

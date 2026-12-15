@@ -891,13 +891,15 @@ void setup() {
   buzzerKur();
   kartKayitBaslat();
   pn532Baslat();
-  buzzerCal(Bip::Kisa);
   connectWifi();
   loglariKes();
   relayWrite(relayUntilMs != 0);
   tabbyNetBaslat();
   enterState(AppState::Idle);
   arayuzHazir = true;
+  // Wi-Fi.mode LEDC bagini dusurebilir. Acilis tonu radyodan sonra,
+  // deneme skeciyle ayni ledcAttach yolundan baslar.
+  buzzerCal(Bip::Kisa);
 }
 
 void loop() {

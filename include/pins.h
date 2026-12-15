@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 /*
- * ESP32-2432S028 (CYD) — tabby-touch 1.3.3
+ * ESP32-2432S028 (CYD) — tabby-touch 1.3.4
  * Genisletici yok.
  *
  * CN1: GND, IO22 (SDA), IO27 (SCL), 3.3V.
@@ -38,7 +38,7 @@ static const uint8_t PN532_ADRES = 0x24;
 static const uint32_t PN532_I2C_HZ = 50000;
 
 static const int RELAY_PIN = 1;
-static const uint32_t RELAY_ON_MS = 10000;
+static const uint32_t RELAY_ON_MS = 3000;
 static const bool RELAY_ACTIVE_HIGH = true;
 
 static const int HOPARLOR_PIN = 26;

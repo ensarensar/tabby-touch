@@ -5,14 +5,13 @@
 #include <Arduino.h>
 #include <esp_arduino_version.h>
 
-// Tecrit pdks_ses ile ayni amfi: 2400 Hz, 8 bit, doluluk 48/255.
-// LEDC bir kez baglanir ve acik kalir. Her notada ledcDetach + yeniden
-// ledcAttach, 3072 baytlik gorev yigininda ikinci cagrida dusuyordu:
-// acilis tonu donanimda basliyordu, gorev olunce sonraki bip hic calmiyordu.
-// Desen ana dongude ilerler; dongu sunucuyu beklerken de buzzerDongu cagrilir.
+// Deneme skeçi ile ayni surus: ledcAttach(26, 2400, 8), doluluk 128/255.
+// 1.3.3 kanalı bir kez, Wi-Fi'den once bagliyordu. ledcWrite pin LEDC'de
+// degilse false doner ve ses cikmaz; kod bir daha baglamiyordu. Her acik
+// adimda kanal birakilip yeniden baglanir. Susma duty 0, pinMode yok.
 
 static const uint32_t BIP_HZ = 2400;
-static const uint8_t SES_DUTY = 48;
+static const uint32_t SES_DUTY = 128;
 static const uint8_t SES_COZ = 8;
 static const uint16_t TON_MS = 500;
 static const uint16_t ARA_MS = 100;
@@ -28,33 +27,29 @@ static uint8_t adimN = 0;
 static uint8_t adimI = 0;
 static uint32_t adimSon = 0;
 static bool caliyor = false;
-static bool kurulu = false;
+static bool bagli = false;
 static bool kuyrukVar = false;
 static Bip kuyrukta = Bip::Kisa;
 
-static void tonAc(bool acik) {
+static void tonYaz(uint32_t duty) {
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
-  if (!kurulu) {
-    if (!ledcAttach((uint8_t)HOPARLOR_PIN, BIP_HZ, SES_COZ)) return;
-    kurulu = true;
+  if (duty == 0) {
+    if (bagli) ledcWrite((uint8_t)HOPARLOR_PIN, 0);
+    return;
   }
-  ledcWrite((uint8_t)HOPARLOR_PIN, acik ? SES_DUTY : 0);
+  if (bagli) ledcDetach((uint8_t)HOPARLOR_PIN);
+  bagli = false;
+  if (!ledcAttach((uint8_t)HOPARLOR_PIN, BIP_HZ, SES_COZ)) return;
+  bagli = true;
+  ledcWrite((uint8_t)HOPARLOR_PIN, duty);
 #else
-  if (!kurulu) {
+  if (!bagli) {
     ledcSetup(4, BIP_HZ, SES_COZ);
     ledcAttachPin(HOPARLOR_PIN, 4);
-    kurulu = true;
+    bagli = true;
   }
-  ledcWrite(4, acik ? SES_DUTY : 0);
+  ledcWrite(4, duty);
 #endif
-}
-
-static void tonSus() {
-  if (kurulu) tonAc(false);
-  else {
-    pinMode(HOPARLOR_PIN, OUTPUT);
-    digitalWrite(HOPARLOR_PIN, LOW);
-  }
 }
 
 static void desenKur(Bip tur) {
@@ -75,15 +70,14 @@ static void desenKur(Bip tur) {
   caliyor = true;
   kuyrukVar = false;
   adimSon = millis();
-  tonAc(true);
+  tonYaz(SES_DUTY);
 }
 
 void buzzerKur() {
-  pinMode(HOPARLOR_PIN, OUTPUT);
-  digitalWrite(HOPARLOR_PIN, LOW);
   caliyor = false;
   adimN = 0;
   kuyrukVar = false;
+  bagli = false;
 }
 
 void buzzerCal(Bip tur) { desenKur(tur); }
@@ -104,7 +98,7 @@ void buzzerDongu() {
   adimSon = millis();
   if (adimI >= adimN) {
     caliyor = false;
-    tonSus();
+    tonYaz(0);
     if (kuyrukVar) {
       Bip siradaki = kuyrukta;
       kuyrukVar = false;
@@ -112,5 +106,5 @@ void buzzerDongu() {
     }
     return;
   }
-  tonAc(adim[adimI].acik);
+  tonYaz(adim[adimI].acik ? SES_DUTY : 0);
 }

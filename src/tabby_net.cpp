@@ -1,6 +1,7 @@
 #include "tabby_net.h"
 
 #include "api_config.h"
+#include "kart_kayit.h"
 #include "tabby_config.h"
 #include "tabby_crypto.h"
 #include "tabby_http.h"
@@ -123,6 +124,11 @@ bool tabbyMqttYayin(const char *konu, const char *govde, bool retained) {
   const uint8_t *bayt = reinterpret_cast<const uint8_t *>(govde);
   return mqtt.publish(konu, bayt, static_cast<unsigned>(strlen(govde)),
                       retained);
+}
+
+bool tabbyOlayYayin(const char *govde) {
+  if (!govde || !topicOlay[0]) return false;
+  return tabbyMqttYayin(topicOlay, govde, false);
 }
 
 void tabbyQrOku(char *dst, size_t n) {
@@ -597,6 +603,7 @@ static void olayCevapIsle(const char *govde) {
   const char *msgId = doc["msg_id"] | "";
   if (!msgId[0]) msgId = doc["id"] | "";
   if (!msgId[0]) return;
+  if (kartKayitOnay(msgId)) return;
   int indeks = kuyrukBul(msgId);
   uint32_t ts = (indeks >= 0) ? kuyruk[indeks].ts : 0;
   if (indeks >= 0) kuyrukSil(indeks);
@@ -944,6 +951,7 @@ static void tabbyNetAdim() {
   tabbyOtaGozet();
   if (tabbyOtaSuruyor()) return;
   olaySurdur();
+  kartKayitSurdur();
   qrSureBak();
   httpBakim();
   gecisYurut();

@@ -1,26 +1,45 @@
 #pragma once
 
+#include <stdint.h>
+
 /*
- * ESP32-2432S028 (CYD) — tabby-touch
- * Kart okuyucu yok. Touch dahili: 32 / 39 / 25 / 33
+ * ESP32-2432S028 (CYD) — tabby-touch 1.3.0
+ * Genisletici yok.
+ *
+ * CN1: GND, IO22 (SDA), IO27 (SCL), 3.3V.
+ * PN532 ayni 4 telde, I2C adres 0x24, 50 kHz. IRQ ve RST bagli degil.
+ * DIP anahtari: 1 ON, 2 OFF.
+ *
+ * Role 3.3V, aktif HIGH. IN = P1 TX = IO1 (GPIO1).
+ * Role 3.3V ve GND, PN532 beslemesiyle ortak.
+ * IO1 USB-UART TX pinidir. Serial.begin cagrilmaz: her log bayti
+ * roleyi surer. ROM bootloader programlama ve reset sirasinda TX
+ * kullandigi icin role bir kez tik edebilir. Role TX'ten alinmaz.
+ * IO21 ekran isigi, IO22 I2C SDA. Ikisi de role cikisi degildir.
+ * IO26 SPEAK soketi, kart uzerindeki hoparlor yukselteci. Bu surum
+ * pini oynatmaz (1.2.1'de de buzzer kodu yoktu).
+ * IO35 yalniz giristir, ic pull-up yoktur.
+ * Buton: IO35 — GND. 10k cekme: IO35 — 10k — IO21.
+ * IO21 backlight HIGH iken bu cekme 3.3V'tur.
+ *
+ * Sicil, buton, sunucu komutu ve cevrimdisi kart ayni role darbesini kullanir.
  */
 
 static const int TOUCH_MOSI = 32;
 static const int TOUCH_MISO = 39;
-static const int TOUCH_CLK  = 25;
-static const int TOUCH_CS   = 33;
-static const int TOUCH_IRQ  = 36;
+static const int TOUCH_CLK = 25;
+static const int TOUCH_CS = 33;
+static const int TOUCH_IRQ = 36;
 
-// Role SYN: IO22. U=3.3V, GND=GND. HIGH = cek, 10 sn LOW.
-// Sicil, buton ve sunucu komutu ayni rolePulse() ile acar.
-static const int RELAY_PIN = 22;
+static const int I2C_SDA = 22;
+static const int I2C_SCL = 27;
+static const uint8_t PN532_ADRES = 0x24;
+static const uint32_t PN532_I2C_HZ = 50000;
+
+static const int RELAY_PIN = 1;
 static const uint32_t RELAY_ON_MS = 10000;
 static const bool RELAY_ACTIVE_HIGH = true;
 
-// 10k pull-up: IO35 -- 10k -- IO21 (IO21 zaten 3.3V, ekran isigi).
-// Buton: IO35 -- GND. Basinca IO27 tetik + IO22 role.
-// P3: GND | IO35 | IO22 | IO21
 static const int BUTTON_PIN = 35;
-static const int TRIGGER_PIN = 27;
 static const uint32_t BUTTON_DEBOUNCE_MS = 40;
 static const uint32_t BUTTON_COOLDOWN_MS = 800;

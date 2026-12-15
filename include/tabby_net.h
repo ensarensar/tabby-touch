@@ -17,4 +17,5 @@ bool tabbyKapiCek();
 
 void tabbyMqttIsle();
 bool tabbyMqttYayin(const char *konu, const char *govde, bool retained);
+bool tabbyOlayYayin(const char *govde);
 const char *tabbyKonuOtaDurum();

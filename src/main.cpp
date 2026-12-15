@@ -1,12 +1,17 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include <esp_log.h>
+#include <driver/gpio.h>
 #include <TFT_eSPI.h>
 #include <XPT2046_Bitbang.h>
 #include <qrcode.h>
 #include "pins.h"
 #include "wifi_config.h"
 #include "api_config.h"
+#include "kart_kayit.h"
+#include "pn532_i2c.h"
+#include "tabby_crypto.h"
 #include "tabby_net.h"
 #include "tabby_ota.h"
 #include "tr_ascii.h"
@@ -27,6 +32,8 @@ static const uint32_t ACTION_TIMEOUT_MS = 20000;
 static const uint32_t DONE_OK_MS = 10000;
 static const uint32_t DONE_ERR_MS = 4500;
 static const uint32_t PIN_TTL_DEFAULT_MS = 180000;
+static const uint32_t KART_TEKRAR_MS = 1500;
+static const uint32_t KART_ARALIK_MS = 200;
 static const uint32_t TOUCH_COOLDOWN_MS = 700;
 static const int TOUCH_Z_MIN = 200;
 static const uint8_t REGNO_LEN = 6;
@@ -52,6 +59,7 @@ uint8_t pinLen = 0;
 uint8_t inputMaxLen = REGNO_LEN;
 bool inputMask = false;
 
+bool arayuzHazir = false;
 bool touchDown = false;
 uint32_t lastTouchMs = 0;
 uint32_t ignoreTouchUntilMs = 0;
@@ -96,15 +104,28 @@ void enterState(AppState s);
 void submitSicil();
 void applyRemoteOpen();
 void serviceButton();
+void serviceCard();
+void kapiServis();
 void openDoor(const char *title);
 void showStatus(const char *title, const char *detail);
 void drawIdleQr();
 
-void relayWrite(bool on) {
-  const bool level = RELAY_ACTIVE_HIGH ? on : !on;
-  digitalWrite(RELAY_PIN, level ? HIGH : LOW);
-  digitalWrite(TRIGGER_PIN, level ? HIGH : LOW);
+static int logYut(const char *, va_list) { return 0; }
+
+static void loglariKes() {
+  esp_log_level_set("*", ESP_LOG_NONE);
+  esp_log_set_vprintf(logYut);
 }
+
+static void roleSeviye(bool on) {
+  const bool level = RELAY_ACTIVE_HIGH ? on : !on;
+  // Seviye once yazilir; pinMode UART TX'i birakinca mandal dogru kalsin.
+  gpio_set_level((gpio_num_t)RELAY_PIN, level ? 1 : 0);
+  pinMode(RELAY_PIN, OUTPUT);
+  digitalWrite(RELAY_PIN, level ? HIGH : LOW);
+}
+
+void relayWrite(bool on) { roleSeviye(on); }
 
 void relayOff() {
   relayWrite(false);
@@ -114,8 +135,6 @@ void relayOff() {
 void relayPulse() {
   relayWrite(true);
   relayUntilMs = millis() + RELAY_ON_MS;
-  Serial.printf("Tetik IO%d + role IO%d ON %u ms\n",
-                TRIGGER_PIN, RELAY_PIN, (unsigned)RELAY_ON_MS);
 }
 
 void openDoor(const char *title) {
@@ -127,10 +146,10 @@ void openDoor(const char *title) {
 }
 
 void serviceRelay() {
-  if (relayUntilMs != 0 && (int32_t)(millis() - relayUntilMs) >= 0) {
-    relayOff();
-    Serial.println("Role OFF");
-  }
+  const bool acik =
+      relayUntilMs != 0 && (int32_t)(millis() - relayUntilMs) < 0;
+  if (!acik) relayUntilMs = 0;
+  relayWrite(acik);
 }
 
 void initKeys() {
@@ -306,10 +325,16 @@ bool connectWifi() {
   showBootScreen(first, false);
 
   uint32_t start = millis();
+  uint32_t cizim = 0;
   uint8_t dots = 0;
   while (WiFi.status() != WL_CONNECTED &&
          millis() - start < WIFI_CONNECT_TIMEOUT_MS) {
-    delay(400);
+    kapiServis();
+    if ((int32_t)(millis() - cizim) < 400) {
+      delay(10);
+      continue;
+    }
+    cizim = millis();
     dots = (dots + 1) % 4;
     char msg[56];
     snprintf(msg, sizeof(msg), "Baglaniyor: %s%.*s",
@@ -637,14 +662,82 @@ bool buttonPressedNow() {
   if ((int32_t)(now - buttonIgnoreUntilMs) < 0) return false;
   buttonFiredThisHold = true;
   buttonIgnoreUntilMs = now + BUTTON_COOLDOWN_MS;
-  Serial.println("IO35 GND: IO27 tetik");
   return true;
 }
 
 void serviceButton() {
   if (!buttonPressedNow()) return;
-  Serial.println("Fiziksel buton: role");
   openDoor("Buton");
+}
+
+static char sonKart[21];
+static bool kartYerde = false;
+static uint32_t sonKartMs = 0;
+static uint32_t kartSonra = 0;
+static uint8_t kartHata = 0;
+
+static void kartEkrani(const char *baslik, const char *detay) {
+  if (!arayuzHazir || state != AppState::Idle) return;
+  showStatus(baslik, detay);
+  remoteBannerUntilMs = millis() + 2500;
+}
+
+static void kartUygula(const char *uid) {
+  const bool cevrimdisi = WiFi.status() != WL_CONNECTED;
+  if (!cevrimdisi) {
+    kartEkrani("Kart okundu", uid);
+    return;
+  }
+  uint32_t ts = tabbySaatSenkron() ? (uint32_t)time(nullptr) : 0;
+  bool yazildi = kartKayitEkle(uid, ts);
+  relayPulse();
+  char detay[48];
+  if (yazildi) snprintf(detay, sizeof detay, "%s", uid);
+  else snprintf(detay, sizeof detay, "%s kayit dolu", uid);
+  kartEkrani("Kapi acildi", detay);
+}
+
+void serviceCard() {
+  uint32_t now = millis();
+  if ((int32_t)(now - kartSonra) < 0) return;
+  if (!pn532Hazir()) {
+    bool ok = pn532Baslat();
+    kartSonra = millis() + (ok ? KART_ARALIK_MS : 3000);
+    return;
+  }
+  char uid[21];
+  PnDurum d = pn532KartOku(uid, sizeof uid);
+  kartSonra = millis() + KART_ARALIK_MS;
+  if (d == PnDurum::Yok) {
+    kartYerde = false;
+    kartHata = 0;
+    return;
+  }
+  if (d != PnDurum::Kart) {
+    if (++kartHata >= 3) {
+      pn532Birak();
+      kartHata = 0;
+    }
+    return;
+  }
+  kartHata = 0;
+  if (kartYerde && strcmp(uid, sonKart) == 0) return;
+  if (sonKart[0] && strcmp(uid, sonKart) == 0 &&
+      (int32_t)(millis() - sonKartMs) < (int32_t)KART_TEKRAR_MS) {
+    kartYerde = true;
+    return;
+  }
+  kartYerde = true;
+  strncpy(sonKart, uid, sizeof sonKart - 1);
+  sonKart[sizeof sonKart - 1] = 0;
+  sonKartMs = millis();
+  kartUygula(uid);
+}
+
+void kapiServis() {
+  serviceRelay();
+  serviceButton();
+  serviceCard();
 }
 
 void finishWith(bool ok, const String &message) {
@@ -738,9 +831,11 @@ bool readTouch(int &x, int &y) {
 }
 
 void setup() {
-  Serial.begin(115200);
+  loglariKes();
+  relayOff();
+  // Serial.begin yok. IO1 role IN. Bootloader TX'i reset'te bir kez tiklatabilir.
   delay(200);
-  Serial.printf("\ntabby-touch %s — sicil + QR + OTA\n", FIRMWARE_VERSION);
+  Serial.printf("\ntabby-touch %s — sicil + QR + kart\n", FIRMWARE_VERSION);
 
   setenv("TZ", "Europe/Istanbul", 1);
   tzset();
@@ -751,9 +846,8 @@ void setup() {
   tft.setRotation(1);
   pinMode(TFT_BL, OUTPUT);
   digitalWrite(TFT_BL, HIGH);
+  delay(10);
 
-  pinMode(RELAY_PIN, OUTPUT);
-  pinMode(TRIGGER_PIN, OUTPUT);
   relayOff();
   pinMode(BUTTON_PIN, INPUT);
   buttonDown = digitalRead(BUTTON_PIN) == LOW;
@@ -764,14 +858,18 @@ void setup() {
   ts.setCalibration(180, 3700, 280, 3800);
 
   tabbyOtaBoot();
+  kartKayitBaslat();
+  pn532Baslat();
   connectWifi();
+  loglariKes();
+  relayWrite(relayUntilMs != 0);
   tabbyNetBaslat();
   enterState(AppState::Idle);
+  arayuzHazir = true;
 }
 
 void loop() {
-  serviceRelay();
-  serviceButton();
+  kapiServis();
 
   char otaBaslik[24];
   char otaDetay[48];

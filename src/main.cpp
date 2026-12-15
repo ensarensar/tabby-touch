@@ -103,6 +103,7 @@ Key keys[12];
 
 void enterState(AppState s);
 void submitSicil();
+void finishWith(bool ok, const String &message);
 void applyRemoteOpen();
 void serviceButton();
 void serviceCard();
@@ -687,17 +688,40 @@ static void kartEkrani(const char *baslik, const char *detay) {
 static void kartUygula(const char *uid) {
   const bool cevrimdisi = WiFi.status() != WL_CONNECTED;
   buzzerCal(Bip::Kisa);
-  if (!cevrimdisi) {
-    kartEkrani("Kart okundu", uid);
+  if (cevrimdisi) {
+    uint32_t ts = tabbySaatSenkron() ? (uint32_t)time(nullptr) : 0;
+    bool yazildi = kartKayitEkle(uid, ts);
+    relayPulse();
+    char detay[48];
+    if (yazildi) snprintf(detay, sizeof detay, "%s", uid);
+    else snprintf(detay, sizeof detay, "%s kayit dolu", uid);
+    kartEkrani("Kapi acildi", detay);
     return;
   }
-  uint32_t ts = tabbySaatSenkron() ? (uint32_t)time(nullptr) : 0;
-  bool yazildi = kartKayitEkle(uid, ts);
-  relayPulse();
-  char detay[48];
-  if (yazildi) snprintf(detay, sizeof detay, "%s", uid);
-  else snprintf(detay, sizeof detay, "%s kayit dolu", uid);
-  kartEkrani("Kapi acildi", detay);
+
+  showStatus("Kart kontrol...", uid);
+  ApiResult r;
+  bool geldi = tabbyKartSor(uid, r, 22000);
+  if (!geldi) {
+    finishWith(false, r.message.length() ? r.message : "Sunucu yanit vermedi");
+    return;
+  }
+  applyPerson(r);
+  const bool yetkili = r.yetkili && r.kayit;
+  if (yetkili) {
+    String msg = r.message;
+    if (!msg.length() && currentName.length()) msg = currentName + " Hosgeldiniz";
+    if (!msg.length()) msg = "Hosgeldiniz";
+    finishWith(true, msg);
+    return;
+  }
+  String msg = r.message;
+  if (!msg.length() && (r.found || currentName.length())) {
+    msg = currentName.length() ? currentName + " Yetkiniz Bulunmamaktadir"
+                               : "Yetkiniz bulunmamaktadir.";
+  }
+  if (!msg.length()) msg = "Bu kart numarasi sistemde tanimli degildir.";
+  finishWith(false, msg);
 }
 
 void serviceCard() {
@@ -738,7 +762,6 @@ void serviceCard() {
 }
 
 void kapiServis() {
-  buzzerDongu();
   serviceRelay();
   serviceButton();
   serviceCard();
@@ -750,8 +773,8 @@ void finishWith(bool ok, const String &message) {
   lastTimeStr = nowTimeStr();
   doneShowMs = ok ? DONE_OK_MS : DONE_ERR_MS;
   if (ok) relayPulse();
-  buzzerCal(ok ? Bip::Cift : Bip::Uzun);
   enterState(AppState::Done);
+  buzzerEkle(ok ? Bip::Cift : Bip::Uzun);
 }
 
 void submitSicil() {

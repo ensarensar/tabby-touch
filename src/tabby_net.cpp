@@ -68,7 +68,9 @@ struct Emir {
   volatile bool yeni;
   volatile uint32_t nesil;
   volatile uint32_t iptal;
+  bool kartMi;
   char regno[8];
+  char kart[21];
   uint32_t butce;
 };
 static Emir emir;
@@ -606,20 +608,24 @@ static void olayCevapIsle(const char *govde) {
   if (kartKayitOnay(msgId)) return;
   int indeks = kuyrukBul(msgId);
   uint32_t ts = (indeks >= 0) ? kuyruk[indeks].ts : 0;
-  if (indeks >= 0) kuyrukSil(indeks);
+  bool kartOlay = false;
+  if (indeks >= 0) {
+    kartOlay = strstr(kuyruk[indeks].payload, "\"kaynak\":\"kart\"") != nullptr;
+    kuyrukSil(indeks);
+  }
 
   ApiResult sonuc;
   bool disOk = doc["ok"].isNull() ? true : (doc["ok"].as<bool>() ||
                                             doc["ok"].as<int>() != 0);
   JsonVariantConst karar = doc["karar"];
-  if (!disOk) {
+  if (karar.is<JsonObjectConst>()) {
+    apiSonucDoldur(karar, sonuc);
+    sonuc.httpCode = 200;
+  } else if (!disOk) {
     sonuc.ok = false;
     sonuc.httpCode = 200;
     const char *mesaj = doc["mesaj"] | doc["hata"] | doc["message"] | "";
     sonuc.message = mesaj[0] ? mesaj : "Reddedildi";
-  } else if (karar.is<JsonObjectConst>()) {
-    apiSonucDoldur(karar, sonuc);
-    sonuc.httpCode = 200;
   } else {
     apiSonucDoldur(doc.as<JsonVariantConst>(), sonuc);
     sonuc.httpCode = 200;
@@ -630,6 +636,7 @@ static void olayCevapIsle(const char *govde) {
     gecisCevapHazir = true;
     return;
   }
+  if (kartOlay) return;
   if (yetkiliMi(sonuc) && tabbySaatSenkron() && ts > 0) {
     time_t simdi = time(nullptr);
     if (simdi >= (time_t)ts && simdi - (time_t)ts <= (time_t)TABBY_OLAY_KAPI_SN) {
@@ -740,16 +747,33 @@ static void gecisBitir(uint32_t nesil, const ApiResult &sonuc, bool iptal) {
   sonucBildir(nesil, sonuc);
 }
 
+static bool kartHex(const char *uid) {
+  if (!uid) return false;
+  size_t n = strlen(uid);
+  if (n < 8 || n > 20 || (n & 1u)) return false;
+  for (size_t i = 0; i < n; i++) {
+    char c = uid[i];
+    bool hex = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F');
+    if (!hex) return false;
+  }
+  return true;
+}
+
 static void gecisYurut() {
   if (!emirMux) return;
   char regno[8];
+  char kart[21];
   uint32_t nesil = 0;
   uint32_t butce = 0;
+  bool kartMi = false;
   bool var = false;
   if (xSemaphoreTake(emirMux, 0) == pdTRUE) {
     if (emir.yeni) {
       strncpy(regno, emir.regno, sizeof regno);
       regno[sizeof(regno) - 1] = 0;
+      strncpy(kart, emir.kart, sizeof kart);
+      kart[sizeof(kart) - 1] = 0;
+      kartMi = emir.kartMi;
       nesil = emir.nesil;
       butce = emir.butce;
       emir.yeni = false;
@@ -760,7 +784,14 @@ static void gecisYurut() {
   if (!var) return;
 
   ApiResult sonuc;
-  if (!sicilRakam(regno)) {
+  if (kartMi) {
+    if (!kartHex(kart)) {
+      sonuc.httpCode = -1;
+      sonuc.message = "Kart gecersiz";
+      gecisBitir(nesil, sonuc, emir.iptal == nesil);
+      return;
+    }
+  } else if (!sicilRakam(regno)) {
     sonuc.httpCode = -1;
     sonuc.message = "Sicil gecersiz";
     gecisBitir(nesil, sonuc, emir.iptal == nesil);
@@ -771,10 +802,17 @@ static void gecisYurut() {
   tabbyUuid(id, sizeof id);
   uint32_t ts = tabbySaatSenkron() ? (uint32_t)time(nullptr) : 0;
   char payload[360];
-  snprintf(payload, sizeof payload,
-           "{\"msg_id\":\"%s\",\"ts\":%u,\"tip\":\"gecis\",\"kaynak\":\"sicil\","
-           "\"regno\":\"%s\",\"sicil\":\"%s\",\"cihazId\":\"%s\",\"mac\":\"%s\"}",
-           id, (unsigned)ts, regno, regno, CIHAZ_ID, tabbyMac());
+  if (kartMi) {
+    snprintf(payload, sizeof payload,
+             "{\"msg_id\":\"%s\",\"ts\":%u,\"tip\":\"gecis\",\"kaynak\":\"kart\","
+             "\"kart\":\"%s\",\"cihazId\":\"%s\",\"mac\":\"%s\"}",
+             id, (unsigned)ts, kart, CIHAZ_ID, tabbyMac());
+  } else {
+    snprintf(payload, sizeof payload,
+             "{\"msg_id\":\"%s\",\"ts\":%u,\"tip\":\"gecis\",\"kaynak\":\"sicil\","
+             "\"regno\":\"%s\",\"sicil\":\"%s\",\"cihazId\":\"%s\",\"mac\":\"%s\"}",
+             id, (unsigned)ts, regno, regno, CIHAZ_ID, tabbyMac());
+  }
   kuyrukEkle(id, payload, ts);
   strncpy(gecisId, id, sizeof gecisId - 1);
   gecisId[sizeof(gecisId) - 1] = 0;
@@ -814,7 +852,8 @@ static void gecisYurut() {
       gecisBitir(nesil, gecisCevap, false);
       return;
     }
-    bool httpOk = tabbyHttpGecis(regno, id, sonuc);
+    bool httpOk = kartMi ? tabbyHttpKart(kart, id, sonuc)
+                         : tabbyHttpGecis(regno, id, sonuc);
     if (httpOk) {
       int idx = kuyrukBul(id);
       if (idx >= 0) kuyrukSil(idx);
@@ -851,6 +890,47 @@ bool tabbyGecisSor(const char *regno, ApiResult &out, uint32_t bekleMs) {
   }
   strncpy(emir.regno, regno ? regno : "", sizeof(emir.regno) - 1);
   emir.regno[sizeof(emir.regno) - 1] = 0;
+  emir.kart[0] = 0;
+  emir.kartMi = false;
+  emir.butce = bekleMs;
+  emir.nesil = my;
+  emir.iptal = 0;
+  emir.yeni = true;
+  xSemaphoreGive(emirMux);
+
+  uint32_t bas = millis();
+  while ((int32_t)(millis() - bas) < (int32_t)bekleMs) {
+    uint32_t kaldi = bekleMs - (millis() - bas);
+    if (xSemaphoreTake(gecisSem, pdMS_TO_TICKS(kaldi)) != pdTRUE) break;
+    if (gecisSonucNesil == my) {
+      out = gecisSonuc;
+      return true;
+    }
+  }
+  emir.iptal = my;
+  out.httpCode = -1;
+  out.message = "Sunucu yanit vermedi";
+  return false;
+}
+
+bool tabbyKartSor(const char *uidHex, ApiResult &out, uint32_t bekleMs) {
+  out = ApiResult();
+  if (!gecisSem || !emirMux) {
+    out.httpCode = -1;
+    out.message = "Sunucu mesgul";
+    return false;
+  }
+  uint32_t my = ++emirSayac;
+  xSemaphoreTake(gecisSem, 0);
+  if (xSemaphoreTake(emirMux, pdMS_TO_TICKS(500)) != pdTRUE) {
+    out.httpCode = -1;
+    out.message = "Sunucu mesgul";
+    return false;
+  }
+  emir.regno[0] = 0;
+  strncpy(emir.kart, uidHex ? uidHex : "", sizeof(emir.kart) - 1);
+  emir.kart[sizeof(emir.kart) - 1] = 0;
+  emir.kartMi = true;
   emir.butce = bekleMs;
   emir.nesil = my;
   emir.iptal = 0;

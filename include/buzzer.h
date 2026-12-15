@@ -8,5 +8,9 @@
 enum class Bip : uint8_t { Kisa, Cift, Uzun };
 
 void buzzerKur();
+// Calan deseni keser.
 void buzzerCal(Bip tur);
+// Desen bitince calar. Bosta ise hemen baslar.
+void buzzerEkle(Bip tur);
+// Eski cagri. Desen artik ayri gorevde ilerler.
 void buzzerDongu();

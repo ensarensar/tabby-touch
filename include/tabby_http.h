@@ -26,6 +26,7 @@ void apiSonucDoldur(JsonVariantConst v, ApiResult &r);
 ApiResult apiSonucGovde(int httpCode, const String &govde);
 
 bool tabbyHttpGecis(const char *regno, const char *msgId, ApiResult &out);
+bool tabbyHttpKart(const char *kart, const char *msgId, ApiResult &out);
 bool tabbyHttpHeartbeat(String &yanit, int &kod);
 bool tabbyHttpQr(char *kod, size_t n, int &ttlSaniye);
 bool tabbyHttpKomutPoll(String &yanit, int &kod);

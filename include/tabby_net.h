@@ -10,6 +10,7 @@ void tabbyNtpKur();
 void tabbyOtaBoot();
 
 bool tabbyGecisSor(const char *regno, ApiResult &out, uint32_t bekleMs);
+bool tabbyKartSor(const char *uidHex, ApiResult &out, uint32_t bekleMs);
 
 void tabbyQrOku(char *dst, size_t n);
 bool tabbyQrKirli();

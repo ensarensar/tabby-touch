@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 /*
- * ESP32-2432S028 (CYD) — tabby-touch 1.3.1
+ * ESP32-2432S028 (CYD) — tabby-touch 1.3.2
  * Genisletici yok.
  *
  * CN1: GND, IO22 (SDA), IO27 (SCL), 3.3V.

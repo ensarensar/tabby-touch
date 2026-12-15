@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 /*
- * tabby-touch 1.3.1 — MQTT sozlesmesi (Tabby Admin)
+ * tabby-touch 1.3.2 — MQTT sozlesmesi (Tabby Admin)
  * -------------------------------------------------
  * Broker anonim: kullanici/sifre YOK, TLS YOK, port 1883.
  * Kok: tabby/touch/<MAC>/...
@@ -15,9 +15,13 @@
  *            Sicil: tip "gecis", kaynak "sicil", regno ve sicil.
  *            Cevrimdisi kart (yalniz Wi-Fi bagli degilken): ayni konu.
  *            tip "gecis", kaynak "kart", kart "<UID hex buyuk harf>",
- *            mesaj "yetkisiz erişim" (UTF-8). Bu depoda baska bir etiket
- *            alani yok; cevap govdesindeki insan metni de "mesaj".
- *            Saat yoksa ts 0. Kayit, olay/cevap ayni msg_id gelince silinir.
+ *            mesaj "yetkisiz erişim" (UTF-8). Saat yoksa ts 0.
+ *            Kayit, olay/cevap ayni msg_id gelince silinir.
+ *            Cevrimici kart: ayni konu, sicil/regno YOK, mesaj YOK.
+ *            Cevap {"msg_id","ok","karar":{yetkili,kayit,found,message}}.
+ *            Yetki: karar.yetkili ve karar.kayit ikisi de true.
+ *            HTTP yedek POST /tabby-touch/gecis ayni govdeyi, karari
+ *            dogrudan (zarfsiz) doner.
  * olay/cevap broker->cihaz  retained degil
  * komut      broker->cihaz  retained degil, Ed25519 imzali
  * komut/cevap cihaz->broker retained degil
@@ -57,7 +61,7 @@
  * Eksik arg = {}.
  */
 
-#define TABBY_FW_SURUM "1.3.1"
+#define TABBY_FW_SURUM "1.3.2"
 #define TABBY_VARYANT "cyd"
 #define TABBY_TIP "touch"
 #define TABBY_MQTT_KOK "tabby/touch"
